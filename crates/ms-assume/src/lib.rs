@@ -119,8 +119,13 @@ impl Assumptions {
                     // Una ecuación y un conjunto de soluciones no son números, así
                     // que preguntar si son cero no significa nada. Contestar que
                     // no se sabe es lo único honesto: contestar que sí dejaría a
-                    // una regla dividir entre una ecuación.
-                    Head::Fn(_) | Head::Equal | Head::Solutions => false,
+                    // una regla dividir entre una ecuación. Una función del usuario
+                    // tampoco: el motor no sabe qué calcula.
+                    Head::Fn(_)
+                    | Head::UserFn(_)
+                    | Head::Define
+                    | Head::Equal
+                    | Head::Solutions => false,
                 }
             }
         }

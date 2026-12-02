@@ -62,7 +62,7 @@ pub fn measure(capabilities: &[Capability], corpus: &Path) -> Result<Coverage, C
         if capability.reindexed {
             continue;
         }
-        if declared.iter().any(|declared| *declared == capability.id) {
+        if declared.contains(&capability.id) {
             covered.push(capability.id.clone());
         }
     }

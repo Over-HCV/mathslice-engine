@@ -304,8 +304,8 @@ fn contains_derivative(arena: &Arena, id: ExprId) -> bool {
     }
     match arena.get(id) {
         Some(Node::App { args, .. }) => arena.args_of(*args).is_some_and(|args| {
-            args.to_vec()
-                .into_iter()
+            args.iter()
+                .copied()
                 .any(|arg| contains_derivative(arena, arg))
         }),
         Some(Node::Int(_) | Node::Rat(_) | Node::Sym(_)) | None => false,
@@ -473,7 +473,11 @@ pub fn evaluate_bound(
                 // evaluador contesta lo que sabe: aquí no hay un número que
                 // comparar. Devolver el valor de un lado, o su diferencia,
                 // afirmaría algo que nadie ha comprobado.
-                Head::Equal | Head::Solutions => None,
+                //
+                // Una función del usuario o una definición tampoco: el bloque
+                // despliega las definiciones antes de verificar, así que no
+                // deberían llegar, y si llegan el resultado sale sin verificar.
+                Head::UserFn(_) | Head::Define | Head::Equal | Head::Solutions => None,
             }
         }
     }

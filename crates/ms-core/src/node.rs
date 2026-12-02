@@ -51,10 +51,26 @@ pub enum Head {
     /// evaluador exacto, el del escritor de LaTeX y el de la tabla de aridad,
     /// que son los tres sitios donde olvidarse produce una respuesta incorrecta.
     ///
-    /// Cuando E3 necesite `f(x)` con `f` sin definir, eso es otra variante
-    /// —`UserFn(SymId)`— y otra decisión: una función que el motor no conoce no
-    /// se evalúa, y eso hay que decirlo en su sitio, no colarlo aquí.
+    /// `f(x)` con `f` definida por el usuario es otra variante, [`Head::UserFn`],
+    /// y otra decisión: una función que el motor no conoce no se evalúa, y eso
+    /// se dice en su sitio, no se cuela aquí.
     Fn(Builtin),
+    /// La aplicación de una función **definida por el usuario**: `f(x)`.
+    ///
+    /// Es la variante que el comentario de [`Head::Fn`] dejaba anotada. El
+    /// símbolo es el nombre; el motor no sabe qué calcula, y por eso ninguna
+    /// regla la toca: solo el entorno de un bloque (`:=`) puede desplegarla. Si
+    /// llega al verificador, sale sin verificar; nunca se evalúa «por parecerse».
+    ///
+    /// Posicional como [`Head::Fn`]: ni plana, ni sin orden, ni se pela.
+    UserFn(SymId),
+    /// Una definición: `f(x) := \left(x^{2}+1\right)^{3}` o `a := 2`.
+    ///
+    /// Binaria: el lado izquierdo es un símbolo o un `UserFn` aplicado a un
+    /// símbolo, y el derecho es el cuerpo. **No se pela y no se reescribe**: es
+    /// una declaración para el entorno del bloque, no una expresión con valor.
+    /// No es *orderless*: `a := 2` no es `2 := a`.
+    Define,
     /// Una ecuación: `x^{2}-5x+6 = 0`. Binaria, y ni plana ni sin orden.
     ///
     /// **No se pela en la frontera como [`Builtin::InBase`].** `InBase` se pela
@@ -234,7 +250,12 @@ impl Head {
             // Una ecuación dentro de otra no existe —`=` sólo vale en la raíz—, y
             // un conjunto de soluciones dentro de otro sería un sistema, que es
             // otra cosa y todavía no se resuelve.
-            Head::Power | Head::Fn(_) | Head::Equal | Head::Solutions => false,
+            Head::Power
+            | Head::Fn(_)
+            | Head::UserFn(_)
+            | Head::Define
+            | Head::Equal
+            | Head::Solutions => false,
         }
     }
 
@@ -250,7 +271,7 @@ impl Head {
             // En una función los argumentos son posicionales: reordenar
             // `redondear(3.456, 2)` daría «2 redondeado a 3.456 cifras». Y en una
             // ecuación, ver el §doc de `Head::Equal`.
-            Head::Power | Head::Fn(_) | Head::Equal => false,
+            Head::Power | Head::Fn(_) | Head::UserFn(_) | Head::Define | Head::Equal => false,
         }
     }
 
@@ -263,7 +284,12 @@ impl Head {
             // su argumento. Desenvolverla borraría la operación, y en
             // `Solutions` haría que una raíz doble se leyera como otra clase de
             // cosa que dos raíces simples.
-            Head::Power | Head::Fn(_) | Head::Equal | Head::Solutions => false,
+            Head::Power
+            | Head::Fn(_)
+            | Head::UserFn(_)
+            | Head::Define
+            | Head::Equal
+            | Head::Solutions => false,
         }
     }
 
@@ -276,7 +302,12 @@ impl Head {
             // `identity-element` le quite argumentos por parecerse a un producto.
             // Una ecuación y un conjunto de soluciones, tampoco: quitarle a
             // `x = 0` su cero lo dejaría sin la mitad que lo hace una ecuación.
-            Head::Power | Head::Fn(_) | Head::Equal | Head::Solutions => None,
+            Head::Power
+            | Head::Fn(_)
+            | Head::UserFn(_)
+            | Head::Define
+            | Head::Equal
+            | Head::Solutions => None,
         }
     }
 }

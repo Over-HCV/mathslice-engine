@@ -168,7 +168,11 @@ fn reading_degree(arena: &Arena, id: ExprId) -> u32 {
                 Head::Power => power_reading_degree(arena, args),
                 // Una llamada, una ecuación y un conjunto no tienen grado. Un
                 // término que no lo tiene se lee al final, con las constantes.
-                Head::Fn(_) | Head::Equal | Head::Solutions => 0,
+                Head::Fn(_)
+                | Head::UserFn(_)
+                | Head::Define
+                | Head::Equal
+                | Head::Solutions => 0,
             }
         }
         // Un número es de grado 0, y lo que no está en la arena tampoco tiene

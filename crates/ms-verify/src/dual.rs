@@ -146,7 +146,11 @@ fn evaluate_dual(
                     evaluate_dual(arena, *only, variable, point)
                 }
                 // Una ecuación no tiene valor, así que tampoco tiene derivada.
-                Head::Equal | Head::Solutions => None,
+                //
+                // Ni una función del usuario ni una definición: el bloque las
+                // despliega antes de verificar, y si llegara una, no se afirma
+                // nada de ella.
+                Head::UserFn(_) | Head::Define | Head::Equal | Head::Solutions => None,
             }
         }
     }

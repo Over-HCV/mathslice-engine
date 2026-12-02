@@ -36,10 +36,6 @@ fn horner(digits: &[u32], base: u32) -> Integer {
     })
 }
 
-fn digits_in(base: u32) -> impl Strategy<Value = Vec<u32>> {
-    prop::collection::vec(0u32..base, 1..8)
-}
-
 proptest! {
     /// El desarrollo posicional del parser y la cuenta de Horner dan el mismo
     /// número, en cualquier base de las que se pueden escribir.

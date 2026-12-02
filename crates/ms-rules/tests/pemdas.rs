@@ -134,7 +134,7 @@ fn a_long_but_legitimate_expression_finishes_well_inside_the_budget() {
         MEASURED_ITERATIONS - 1,
     );
     assert!(matches!(tight, Err(RuleError::BudgetExhausted { .. })));
-    assert!(MEASURED_ITERATIONS * 4 < DEFAULT_BUDGET);
+    const { assert!(MEASURED_ITERATIONS * 4 < DEFAULT_BUDGET) };
 }
 
 /// El presupuesto sigue reportándose como dato con el rule set completo.

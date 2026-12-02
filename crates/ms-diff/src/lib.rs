@@ -225,8 +225,8 @@ fn contains_derivative(arena: &Arena, id: ExprId) -> bool {
     }
     match arena.get(id) {
         Some(Node::App { args, .. }) => arena.args_of(*args).is_some_and(|args| {
-            args.to_vec()
-                .into_iter()
+            args.iter()
+                .copied()
                 .any(|arg| contains_derivative(arena, arg))
         }),
         Some(Node::Int(_) | Node::Rat(_) | Node::Sym(_)) | None => false,
@@ -279,8 +279,8 @@ fn contains(arena: &Arena, id: ExprId, symbol: ExprId) -> bool {
     }
     match arena.get(id) {
         Some(Node::App { args, .. }) => arena.args_of(*args).is_some_and(|args| {
-            args.to_vec()
-                .into_iter()
+            args.iter()
+                .copied()
                 .any(|arg| contains(arena, arg, symbol))
         }),
         Some(Node::Int(_) | Node::Rat(_) | Node::Sym(_)) | None => false,

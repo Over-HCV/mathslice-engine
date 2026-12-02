@@ -148,10 +148,10 @@ pub fn solve_to_document(latex: &str) -> ResultDoc {
     // Una base pedida que no se puede atender **se dice**. Devolver el número en
     // base 10 con la petición callada sería contestar otra pregunta, y quien la
     // hizo no tendría forma de saber que no se le contestó.
-    if requested_base.is_some() {
-        if let Some(error) = unwritable_in_base(exact.as_ref()) {
-            return failed(latex, input_expr, error);
-        }
+    if requested_base.is_some()
+        && let Some(error) = unwritable_in_base(exact.as_ref())
+    {
+        return failed(latex, input_expr, error);
     }
 
     // Invariante 3: el resultado y su verificación se construyen **juntos**, y no

@@ -65,7 +65,13 @@ pub fn as_polynomial(arena: &Arena, id: ExprId) -> Option<(Option<SymId>, Poly<C
                 Head::Power => power_as_polynomial(arena, &args),
                 // Una llamada a función, una ecuación y un conjunto no son
                 // polinomios. `redondear(x, 1)` ni siquiera es continua.
-                Head::Fn(_) | Head::Equal | Head::Solutions => None,
+                //
+                // Una función del usuario tampoco: el motor no sabe qué calcula.
+                Head::Fn(_)
+                | Head::UserFn(_)
+                | Head::Define
+                | Head::Equal
+                | Head::Solutions => None,
             }
         }
     }
