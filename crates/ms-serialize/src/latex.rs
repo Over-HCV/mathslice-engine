@@ -8,7 +8,7 @@
 //! más importante del proyecto (05-testing.md §3). Si LaTeX es la única entrada
 //! y el round-trip falla, todo lo demás es humo.
 
-use ms_core::{Arena, Builtin, ExprId, Head, Node};
+use ms_core::{Arena, Builtin, ExprId, Head, Node, SymId};
 use num_bigint::BigInt;
 use num_traits::Signed;
 
@@ -67,6 +67,8 @@ fn write_latex(
                 Head::Times => write_product(arena, &args, context),
                 Head::Power => write_power(arena, &args, context),
                 Head::Fn(builtin) => write_function(arena, *builtin, &args, context),
+                Head::UserFn(name) => write_user_call(arena, *name, &args),
+                Head::Define => write_definition(arena, &args, context),
                 Head::Equal => write_equation(arena, &args, context),
                 Head::Solutions => write_solutions(arena, &args),
             }
@@ -450,6 +452,49 @@ fn write_derivative(
     Ok(wrap(
         format!("\\frac{{d}}{{d{variable}}}\\left({operand}\\right)"),
         Precedence::Product,
+        context,
+    ))
+}
+
+/// `f\left(x\right)`, la aplicación de una función definida por el usuario.
+///
+/// Los paréntesis van siempre, como en una llamada con nombre: sin ellos, `fx`
+/// se leería como el producto de dos variables. Se escribe con el nombre pelado y
+/// no con `\operatorname`, porque así es como el usuario la definió y como el
+/// parser vuelve a reconocerla. Es un átomo: nada que la contenga puede partirla.
+fn write_user_call(
+    arena: &Arena,
+    name: SymId,
+    args: &[ExprId],
+) -> Result<String, SerializeError> {
+    let [argument] = args else {
+        return Err(SerializeError::MalformedUserCall { arity: args.len() });
+    };
+    let name = arena
+        .symbol_name(name)
+        .ok_or(SerializeError::UnknownSymbol(name))?;
+    let argument = write_latex(arena, *argument, Precedence::Sum)?;
+    Ok(format!("{name}\\left({argument}\\right)"))
+}
+
+/// `f\left(x\right) := \left(x^{2}+1\right)^{3}` o `a := 2`.
+///
+/// Se escribe `:=` y no `\coloneqq`: es lo que el usuario teclea, y el parser
+/// acepta las dos. Liga como la ecuación —menos que todo lo demás— porque, como
+/// ella, solo vive en la raíz.
+fn write_definition(
+    arena: &Arena,
+    args: &[ExprId],
+    context: Precedence,
+) -> Result<String, SerializeError> {
+    let [target, body] = args else {
+        return Err(SerializeError::MalformedDefinition { arity: args.len() });
+    };
+    let target = write_latex(arena, *target, Precedence::Sum)?;
+    let body = write_latex(arena, *body, Precedence::Sum)?;
+    Ok(wrap(
+        format!("{target} := {body}"),
+        Precedence::Relation,
         context,
     ))
 }

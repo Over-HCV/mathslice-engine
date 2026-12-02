@@ -13,7 +13,7 @@ mod lexer;
 mod parser;
 
 pub use error::{ParseError, ParseErrorKind, Span};
-pub use parser::parse;
+pub use parser::{FunctionNames, parse, parse_with_functions};
 
 #[cfg(test)]
 mod tests {

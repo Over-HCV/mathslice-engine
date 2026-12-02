@@ -5,7 +5,7 @@
 >
 > Estado del resto del repositorio (app web, contenido) → [`../../context/STATUS.md`](../../context/STATUS.md)
 >
-> Última actualización: **2026-07-26** (E3 con su criterio de salida en verde)
+> Última actualización: **2026-12-02** (fase 7 de E3 cerrada; plan de la pieza A de E4 escrito)
 
 ---
 
@@ -20,7 +20,7 @@ llevan detrás un teorema demostrado en Lean contra Mathlib.**
 
 ---
 
-## Etapa actual: E3 — Cálculo diferencial. 🟡 Criterio de salida en verde, falta la fase 7.
+## Etapa actual: E3 — Cálculo diferencial. 🟡 Fases 0–8 cerradas; falta la pasada visual sobre `/motor`.
 
 | Fase de E3 | | |
 |---|---|---|
@@ -31,7 +31,7 @@ llevan detrás un teorema demostrado en Lean contra Mathlib.**
 | 4 — Lean | ✅ | `Calculus.lean` sobre `Polynomial ℚ`, siete teoremas, cinco reglas respaldadas |
 | 5 — Corpus y cobertura | ✅ | `e3.json` con 12 casos, dos hojas de *Derivatives* marcadas |
 | 6 — Hechos graficables | ✅ | Puntos exactos en el campo `facts`; el motor no sabe con qué se dibujan |
-| 7 — Bloque multilínea con definiciones | ⬜ | `:=`, `UserFn`, `bindings` y la sesión de bloque. Diseño escrito en [`E3-PLAN.md`](E3-PLAN.md) |
+| 7 — Bloque multilínea con definiciones | ✅ | `:=` y `\coloneqq`, `Head::Define`, `Head::UserFn`, `solve_block`. Desplegar una definición es un paso visible; los argumentos que un cuerpo descarta se comprueban igual. Decisiones en [`E3-PLAN.md`](E3-PLAN.md) §Fase 7 |
 | 8 — Cierre | ✅ | Bench contra la línea base de la fase 0, `twiggy`, `engine:browser` (112 casos contra el WASM real, cada uno pintado) y los documentos. **Falta la pasada visual sobre `/motor` con los ojos**, que es la que en E2 encontró lo que el corpus no |
 
 Plan de ejecución fase a fase → [`E3-PLAN.md`](E3-PLAN.md).
@@ -335,17 +335,18 @@ Rubi traiga reglas por centenares — que es donde el cálculo cambia de orden.
 
 ## Lo siguiente, concreto
 
-**La fase 7 de E3: el bloque multilínea con definiciones.** Es lo único de esta
-etapa que falta, tiene criterio propio y el diseño está escrito en
-[`E3-PLAN.md`](E3-PLAN.md) §Fase 7: `:=` explícito para definir —adivinar si
-`a = 2` es definición o ecuación falla justo en el caso interesante—,
-`Head::UserFn(SymId)` para `f(x) := …`, `bindings` entrando por fin al contrato,
-`solve_block` en la frontera y el frontend mandando el bloque entero en vez de la
-línea suelta.
+**La pieza A de E4: reglas escritas como patrones**, adelantada respecto a la
+integración porque decide cómo se escribirán las centenas de reglas que vienen.
+Diseño y diez fases en [`E4-PLAN.md`](E4-PLAN.md): crate `ms-pattern`, matching
+AC con una variable de resto, red de discriminación estática emitida por
+`rules!` y `bindings` por paso en el contrato. Se empieza por la fase 0 (línea
+base) y la 1 (licencia y censo de Rubi), que es el riesgo más grande.
 
-Su criterio: en el editor de notas,
-`f(x) := \left(x^{2}+1\right)^{3} \\ \frac{d}{dx}f(x)` devuelve la derivada con
-sus pasos.
+La fase 7 de E3 se cerró el 2026-12-02 (`:=`, `UserFn`, `solve_block`): sus
+decisiones están en [`E3-PLAN.md`](E3-PLAN.md) §Fase 7. **No** metió `bindings`
+en el contrato: ese nombre es de las ligaduras por paso de la pieza A, y el
+entorno de un bloque, si algún día viaja, irá a nivel de documento como
+`definitions`.
 
 Después, **E4 — Integración**
 ([`../architecture/04-roadmap.md`](../architecture/04-roadmap.md) §E4), que hereda
@@ -387,7 +388,10 @@ mismo.
 | **`derivative-power` y `derivative-chain` aceptan exponentes negativos que Lean no respalda.** Los teoremas existen y cubren el exponente natural | `engine/lean/MathSlice/Calculus.lean` | Las reglas **no** declaran `lean_local`, a propósito. Cerrarlo exige salir de `Polynomial ℚ` — funciones racionales o `deriv` sobre ℝ— y decidir sobre qué objeto se enuncia |
 | **Los hechos graficables son sólo puntos**: no hay ceros ni puntos críticos | `crates/ms-wasm/src/graph.rs` | Los ceros exigen `ms-alg` y los críticos, `ms-solve` y derivar otra vez. Se puede hacer desde la frontera sin abrir aristas nuevas; nadie lo ha pedido todavía |
 | **La rejilla de muestreo es fija**: de −10 a 10 con paso `\frac{1}{2}` | `crates/ms-wasm/src/graph.rs` | Ninguna por ahora. Elegir el rango por la expresión es una decisión de vista, y la vista es de la capa que dibuja |
-| **La diferenciación implícita no existe**: en `\frac{d}{dx}\left(y\right)`, la `y` es una constante | `crates/ms-diff/src/lib.rs` | Exige poder escribir `y(x)`, que es `Head::UserFn` — la fase 7 de E3 |
+| **La diferenciación implícita no existe**: en `\frac{d}{dx}\left(y\right)`, la `y` es una constante | `crates/ms-diff/src/lib.rs` | `Head::UserFn` ya existe (fase 7 de E3), pero sólo para funciones **definidas**; `y(x)` sin definir sigue siendo `y\cdot x` |
+| **`\frac{d}{dx}f(x)` en una línea suelta da 0**: se lee `\left(\frac{d}{dx}f\right)\cdot x` porque `f(x)` sin definir es un producto | `crates/ms-parse/src/parser.rs` | Ninguna por ahora: en un bloque con `f` definida sale bien. Es el mismo límite que la fila anterior |
+| **`a = 2` sale como expresión, no como conjunto solución**, igual que `x + 2 = 5` sale `x = 3` | `crates/ms-wasm/src/lib.rs` | Anterior a la fase 7. Revisar qué `kind` debe llevar una ecuación lineal resuelta |
+| **Las funciones de usuario son de un solo parámetro** | `crates/ms-parse/src/parser.rs` | `f(x, y) := …` da un error que lo explica |
 | **La factorización sólo saca factores lineales con raíz racional.** `x^{4}+1` sale sin factorizar aunque sobre ℚ se pueda | `crates/ms-alg/src/factor.rs` | Cantor–Zassenhaus con levantamiento de Hensel. Se valoró y se dejó fuera: ~400 LOC del algoritmo más delicado del crate para un caso que un estudiante no escribe. Los traits de `ms-num` ya están puestos para ello |
 | **Una ecuación con raíces irracionales sale con un error**, no con `\pm\sqrt{2}`. No dice «no tiene solución», que sería falso | `crates/ms-rules/src/set.rs`, regla `equation-no-rational-solutions` | Exige `\sqrt` en el parser y en el escritor, y la torre algebraica detrás. E5 |
 | **La multiplicidad de una raíz se pierde.** `(x-2)^{2}=0` sale `\left\{x=2\right\}`, que es el conjunto correcto | `crates/ms-solve/src/lib.rs` | Es información sobre la ecuación, no una solución: su sitio es un hecho, cuando E3 traiga los hechos sobre expresiones |
@@ -407,7 +411,7 @@ mismo.
 | Los símbolos son de una sola letra | `crates/ms-parse/src/lexer.rs` | `xy` es el producto de x por y, como en clase |
 | **41 casos del corpus no declaran capacidad**, así que no cuentan para la cobertura | `corpus/e0.json`, `e1.json`, `e2.json` | Etiquetar los que sí respondan a una capacidad. La métrica es conservadora a propósito |
 | **Un caso del corpus declara una sola capacidad** | `crates/ms-cli/src/coverage.rs` | Ninguna. Un array haría la métrica más fácil de inflar |
-| El DSL de patrones de `rules!` y la red de discriminación | `crates/ms-rules-macro/` | Con 30 reglas y ~32,5 ns por regla sigue siendo adorno, y la pendiente no ha cambiado al pasar de 21 a 30. Se decide en E4, con Rubi delante |
+| El DSL de patrones de `rules!` y la red de discriminación | `crates/ms-rules-macro/` | **Decidido y planificado**: pieza A de [`E4-PLAN.md`](E4-PLAN.md), adelantada a la integración |
 
 Roadmap completo: [`../architecture/04-roadmap.md`](../architecture/04-roadmap.md).
 Capacidades → [`../docs/main.md`](../docs/main.md). Contenido al que servirá →

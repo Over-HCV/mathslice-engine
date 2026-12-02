@@ -68,6 +68,11 @@ pub enum ResultKind {
     /// TypeScript se cae al compilar si alguien añade una clase sin decidir cómo
     /// se ve, que es el mismo mecanismo que protege a `FactDoc`.
     Solutions,
+    /// Una definición de un bloque: `f(x) := \left(x^{2}+1\right)^{3}`. La `expr`
+    /// es el nodo `Define`. No es un valor, y por eso no lleva aproximación,
+    /// hechos ni verificación: la capa de representación la muestra como lo que
+    /// es, una declaración.
+    Definition,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

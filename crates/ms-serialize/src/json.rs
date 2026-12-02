@@ -41,7 +41,7 @@ pub fn to_json(arena: &Arena, id: ExprId) -> Result<Value, SerializeError> {
             // TypeScript puede discriminar, en vez de una cadena libre.
             let mut object = serde_json::Map::new();
             object.insert("h".to_owned(), json!(head_name(*head)));
-            if let Some(name) = function_name(*head) {
+            if let Some(name) = function_name(arena, *head)? {
                 object.insert("fn".to_owned(), json!(name));
             }
             object.insert("a".to_owned(), json!(encoded));
@@ -56,14 +56,24 @@ fn head_name(head: Head) -> &'static str {
         Head::Times => "Times",
         Head::Power => "Power",
         Head::Fn(_) => "Fn",
+        Head::UserFn(_) => "UserFn",
+        Head::Define => "Define",
         Head::Equal => "Equal",
         Head::Solutions => "Solutions",
     }
 }
 
-fn function_name(head: Head) -> Option<&'static str> {
-    if let Head::Fn(builtin) = head {
-        return Some(builtin.name());
+/// El nombre de la función en el campo `fn`. Una del usuario lo lleva en la tabla
+/// de símbolos de la arena, no en el enum, y por eso necesita preguntarla.
+fn function_name(arena: &Arena, head: Head) -> Result<Option<String>, SerializeError> {
+    match head {
+        Head::Fn(builtin) => Ok(Some(builtin.name().to_owned())),
+        Head::UserFn(symbol) => arena
+            .symbol_name(symbol)
+            .map(|name| Some(name.to_owned()))
+            .ok_or(SerializeError::UnknownSymbol(symbol)),
+        Head::Plus | Head::Times | Head::Power | Head::Define | Head::Equal | Head::Solutions => {
+            Ok(None)
+        }
     }
-    None
 }

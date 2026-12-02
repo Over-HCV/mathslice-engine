@@ -54,6 +54,12 @@ pub fn constant(arena: &mut Arena, id: ExprId) -> Rewrite {
     if contains(arena, operand, variable) {
         return Ok(None);
     }
+    // Una función que el motor no conoce no es constante: `f(y)` puede depender
+    // de `x` por dentro, y decir cero sería contestar lo que nadie calculó. Sin
+    // regla que la atienda, `is_unsupported` la deja salir como un error.
+    if contains_user_function(arena, operand) {
+        return Ok(None);
+    }
     arena.int(0).map(Some)
 }
 
@@ -269,6 +275,18 @@ fn factors_of(arena: &Arena, id: ExprId) -> Option<Vec<ExprId>> {
     arena.app_args(id).map(<[ExprId]>::to_vec)
 }
 
+/// ¿Hay dentro de `id` una función definida por el usuario?
+fn contains_user_function(arena: &Arena, id: ExprId) -> bool {
+    if matches!(arena.head_of(id), Some(Head::UserFn(_))) {
+        return true;
+    }
+    arena
+        .app_args(id)
+        .unwrap_or_default()
+        .iter()
+        .any(|arg| contains_user_function(arena, *arg))
+}
+
 /// ¿Aparece `symbol` dentro de `id`?
 ///
 /// Comparación por id, que es exacta: la arena comparte estructura y no hay dos
@@ -330,4 +348,45 @@ fn lower_the_exponent(
     let lowered = arena.int(lowered)?;
     let power = arena.power(base, lowered)?;
     arena.times(&[coefficient, power])
+}
+
+#[cfg(test)]
+mod tests {
+    use ms_core::SymId;
+
+    use super::*;
+
+    fn user_call(arena: &mut Arena, name: &str, argument: &str) -> ExprId {
+        let function = arena.sym(name).unwrap();
+        let Some(Node::Sym(function)) = arena.get(function) else {
+            panic!("un símbolo recién internado es un símbolo");
+        };
+        let function: SymId = *function;
+        let argument = arena.sym(argument).unwrap();
+        arena.app(Head::UserFn(function), &[argument]).unwrap()
+    }
+
+    /// Una función que el motor no conoce **no se evalúa**: `f(y)` no es una
+    /// constante respecto de `x` solo porque su argumento no la nombre.
+    #[test]
+    fn the_derivative_of_an_unknown_function_is_not_zero() {
+        let mut arena = Arena::new();
+        let call = user_call(&mut arena, "f", "y");
+        let x = arena.sym("x").unwrap();
+        let request = derivative_of(&mut arena, call, x).unwrap();
+
+        assert_eq!(constant(&mut arena, request).unwrap(), None);
+        assert!(is_unsupported(&arena, request));
+    }
+
+    #[test]
+    fn a_plain_constant_still_derives_to_zero() {
+        let mut arena = Arena::new();
+        let y = arena.sym("y").unwrap();
+        let x = arena.sym("x").unwrap();
+        let request = derivative_of(&mut arena, y, x).unwrap();
+
+        let zero = arena.int(0).unwrap();
+        assert_eq!(constant(&mut arena, request).unwrap(), Some(zero));
+    }
 }

@@ -49,7 +49,7 @@ de dos sesiones no se restan.
 | 4 | Lean sobre `Polynomial ℚ` | ✅ |
 | 5 | Corpus `e3.json`, cobertura y hojas | ✅ |
 | 6 | Hechos graficables | ✅ |
-| 7 | El bloque multilínea con definiciones | ⬜ **pendiente** |
+| 7 | El bloque multilínea con definiciones | ✅ |
 | 8 | Cierre: bench, `twiggy`, `/motor` y documentos | ✅ |
 
 ---
@@ -151,7 +151,7 @@ entero. Lo que E3 añade:
 
 ---
 
-## Fase 7 — El bloque multilínea con definiciones (pendiente)
+## Fase 7 — El bloque multilínea con definiciones ✅
 
 El diseño, acordado, para que la fase no empiece de cero:
 
@@ -176,6 +176,20 @@ caso interesante: `x^{2}-5x+6 = 0` también tiene una incógnita a la izquierda.
 **Criterio propio:** en el editor de notas,
 `f(x) := \left(x^{2}+1\right)^{3} \\ \frac{d}{dx}f(x)` devuelve la derivada con
 sus pasos.
+
+**Decisiones de la implementación** (las que el encargo no fijaba):
+
+- `parse_with_functions(arena, src, &FunctionNames)` es la entrada con contexto; `parse` la llama con el conjunto vacío.
+- Los cuerpos se guardan **cerrados** (ya desplegados). Definir o redefinir un nombre que otra definición usa —en su cuerpo escrito, cerrado o condiciones— se rechaza (`definition-order`): el despliegue no reescanea lo que inserta y no depende del orden, y la tarjeta sigue siendo verdad. Sombrear un nombre que nadie usa sí se puede.
+- El cuerpo de cada definición pasa por el reescritor al definirla; si da error se rechaza. Un argumento que el cuerpo descarta se apunta como **condición de dominio** y `unfold` la comprueba con todo ya desplegado; si aún tiene símbolos libres, viaja con la definición y se instancia en cada uso.
+- Una línea de definición muestra lo que escribió el usuario (`f(x) := xy`); lo guardado es el cuerpo desplegado.
+- Una definición no puede nombrarse a sí misma (`self-referential-definition`); un parámetro no puede llamarse como una función ya definida.
+- Captura rechazada (`definition-capture`): un símbolo o función cuyo cuerpo o condiciones insertan libre el parámetro de la definición en curso.
+- No se deriva respecto de un nombre definido (`derivative-variable-defined`).
+- Un paso `definition-unfold` por nombre, ruta vacía; también en una definición que usa otra.
+- Las definiciones salen con `verification` y `facts` vacíos; el contrato solo ganó `ResultKind::Definition` (el campo es `kind`).
+- Spans relativos a la línea. `UserFn` sin definición: `undefined-function` en `ms-wasm`, `UnsupportedDerivative` si llegara a `ms-diff`.
+- Frontend: el botón manda el bloque hasta esa línea y muestra el último documento; el worker ganó `solveBlock`.
 
 ---
 

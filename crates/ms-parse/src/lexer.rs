@@ -6,6 +6,9 @@ use num_bigint::BigInt;
 
 use crate::error::{ParseError, ParseErrorKind, Span};
 
+/// Los bytes de `:=`.
+const DEFINE_SIGN_LEN: usize = 2;
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum TokenKind {
     Int(BigInt),
@@ -58,6 +61,9 @@ pub enum TokenKind {
     RBrace,
     /// El `=` de una ecuación.
     Equals,
+    /// `:=` o `\coloneqq`: «a partir de ahora, esto se llama así». Token propio y
+    /// no un `=` con prefijo, porque `a = 2` sigue siendo una ecuación.
+    Define,
     /// `\{` y `\}`, las llaves de un **conjunto**.
     ///
     /// Tokens propios y no [`TokenKind::LBrace`], que es la llave de **grupo**
@@ -98,6 +104,7 @@ impl TokenKind {
             TokenKind::LBrace => "{".to_owned(),
             TokenKind::RBrace => "}".to_owned(),
             TokenKind::Equals => "=".to_owned(),
+            TokenKind::Define => ":=".to_owned(),
             TokenKind::LSet => "\\{".to_owned(),
             TokenKind::RSet => "\\}".to_owned(),
         }
@@ -154,6 +161,25 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, ParseError> {
             '}' => TokenKind::RBrace,
             ',' => TokenKind::Comma,
             '=' => TokenKind::Equals,
+            ':' => {
+                // Un `:` suelto no es nada en esta gramática: solo existe como
+                // la mitad de `:=`.
+                if !starts_at(source, offset + 1, '=') {
+                    return Err(ParseError::new(
+                        ParseErrorKind::UnexpectedToken {
+                            found: character.to_string(),
+                        },
+                        single,
+                    ));
+                }
+                let end = offset + DEFINE_SIGN_LEN;
+                advance_to(&mut characters, end);
+                tokens.push(Token {
+                    kind: TokenKind::Define,
+                    span: Span::new(offset, end),
+                });
+                continue;
+            }
             '\\' => {
                 let (command, end) = read_while(source, offset + 1, char::is_ascii_alphabetic);
                 let command_span = Span::new(offset, end);
@@ -177,6 +203,14 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, ParseError> {
                         advance_to(&mut characters, end);
                         tokens.push(Token {
                             kind: TokenKind::Frac,
+                            span: command_span,
+                        });
+                        continue;
+                    }
+                    "coloneqq" => {
+                        advance_to(&mut characters, end);
+                        tokens.push(Token {
+                            kind: TokenKind::Define,
                             span: command_span,
                         });
                         continue;

@@ -8,6 +8,8 @@
 //! matemáticas o de presupuesto— vuelve dentro del documento, como dato
 //! explicable (01-rust-principles.md §6).
 
+mod block;
+mod definitions;
 mod facts;
 mod graph;
 
@@ -15,6 +17,7 @@ use ms_assume::Assumptions;
 use ms_core::{Arena, Builtin, ExprId, Head, Node};
 use ms_num::{Rational, approx_f64};
 use ms_parse::{ParseError, parse};
+
 use ms_rules::{DEFAULT_BUDGET, RULES, RuleError, rational_value, rewrite};
 use ms_serialize::{
     EngineError, InputDoc, Numeric, ResultDoc, ResultKind, ResultValue, Span, TraceStep,
@@ -90,23 +93,48 @@ pub fn builtin_surface() -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// Resuelve un bloque de líneas separadas por `\\` y devuelve un array JSON con
+/// un `ResultDoc` por línea, en orden.
+///
+/// **Existe aparte de [`solve`] y no la cambia**: una línea sola no tiene
+/// contexto, y `solve` tiene que seguir contestando exactamente lo mismo. Aquí
+/// una línea `f(x) := …` define y las siguientes la usan; ver `block`.
+#[wasm_bindgen]
+pub fn solve_block(latex: &str) -> String {
+    let documents = block::solve_block_documents(latex);
+    // Un array vacío es lo único honesto si no se puede serializar: inventar un
+    // documento por línea sería contestar algo que nadie calculó.
+    serde_json::to_string(&documents).unwrap_or_else(|_| String::from("[]"))
+}
+
 /// La versión tipada, que es la que se prueba.
 pub fn solve_to_document(latex: &str) -> ResultDoc {
     let mut arena = Arena::new();
+    let mut environment = definitions::Environment::default();
+    block::solve_line(&mut arena, &mut environment, latex)
+}
 
-    let parsed = match parse(&mut arena, latex) {
-        Ok(parsed) => parsed,
-        Err(error) => return failed(latex, None, parse_error(&error)),
-    };
+pub use block::solve_block_documents;
 
-    let input_expr = to_json(&arena, parsed).ok();
-
+/// Resuelve una expresión ya parseada y, si lo hay, antepone los pasos que la
+/// prepararon (desplegar definiciones).
+///
+/// `input_expr` es lo que el usuario escribió; `parsed` es lo que se reescribe y
+/// se verifica, que en un bloque es la línea **ya desplegada**: desplegar es
+/// definicional, y el verificador nunca ve una función del usuario.
+fn solve_parsed(
+    arena: &mut Arena,
+    latex: &str,
+    input_expr: Option<serde_json::Value>,
+    parsed: ExprId,
+    preamble: Vec<TraceStep>,
+) -> ResultDoc {
     // La base de salida se quita del árbol **antes** de reescribir. No es una
     // operación: no cambia el número, cambia cómo se lee. Si entrara al
     // reescritor, o bien ninguna regla la tocaría —y el resultado saldría sin
     // resolver y sin verificar— o bien una regla la desarrollaría, el desarrollo
     // se plegaría otra vez al número y la petición se perdería, ciclando.
-    let (parsed, requested_base) = match peel_output_base(&mut arena, parsed) {
+    let (parsed, requested_base) = match peel_output_base(arena, parsed) {
         Ok(peeled) => peeled,
         Err(error) => return failed(latex, input_expr, error),
     };
@@ -114,18 +142,19 @@ pub fn solve_to_document(latex: &str) -> ResultDoc {
     // La división entre cero la detecta el reescritor, que es el único que ve
     // todos los estados por los que pasa la expresión. Comprobarla aquí, sobre
     // la entrada y una sola vez, dejaba pasar `\frac{2}{1-1}`.
-    let rewritten = match rewrite(&mut arena, parsed, RULES, &Assumptions::new(), DEFAULT_BUDGET) {
+    let rewritten = match rewrite(arena, parsed, RULES, &Assumptions::new(), DEFAULT_BUDGET) {
         Ok(rewritten) => rewritten,
         Err(error) => return failed(latex, input_expr, rule_error(&error)),
     };
 
-    let mut trace = Vec::with_capacity(rewritten.steps.len());
+    let mut trace = preamble;
+    trace.reserve(rewritten.steps.len());
     for step in &rewritten.steps {
         let (Ok(before), Ok(before_latex), Ok(after), Ok(after_latex)) = (
-            to_json(&arena, step.before),
-            to_latex(&arena, step.before),
-            to_json(&arena, step.after),
-            to_latex(&arena, step.after),
+            to_json(arena, step.before),
+            to_latex(arena, step.before),
+            to_json(arena, step.after),
+            to_latex(arena, step.after),
         ) else {
             continue;
         };
@@ -143,7 +172,7 @@ pub fn solve_to_document(latex: &str) -> ResultDoc {
 
     // El valor exacto se calcula una vez y lo comparten el resultado y sus
     // hechos: dos llamadas serían dos fuentes que pueden separarse.
-    let exact = rational_value(&arena, rewritten.expression);
+    let exact = rational_value(arena, rewritten.expression);
 
     // Una base pedida que no se puede atender **se dice**. Devolver el número en
     // base 10 con la petición callada sería contestar otra pregunta, y quien la
@@ -157,8 +186,8 @@ pub fn solve_to_document(latex: &str) -> ResultDoc {
     // Invariante 3: el resultado y su verificación se construyen **juntos**, y no
     // hay forma de escribir uno sin el otro. La comprobación corre sobre la
     // entrada y la salida del reescritor, con código que no es el del reescritor.
-    let verified = ms_verify::check(&arena, parsed, rewritten.expression)
-        .seal(build_result(&arena, rewritten.expression, exact.as_ref()));
+    let verified = ms_verify::check(arena, parsed, rewritten.expression)
+        .seal(build_result(arena, rewritten.expression, exact.as_ref()));
     let (result, evidence) = verified.into_parts();
 
     ResultDoc {
@@ -167,7 +196,7 @@ pub fn solve_to_document(latex: &str) -> ResultDoc {
             expr: input_expr,
         },
         result,
-        facts: assemble_facts(&arena, rewritten.expression, exact.as_ref(), requested_base),
+        facts: assemble_facts(arena, rewritten.expression, exact.as_ref(), requested_base),
         trace,
         verification: verification(evidence),
         error: None,

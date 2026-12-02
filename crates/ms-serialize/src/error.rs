@@ -23,6 +23,16 @@ pub enum SerializeError {
     MalformedEquation {
         arity: usize,
     },
+    /// `f(x)` de usuario con una aridad que no es 1. Esta fase solo conoce
+    /// funciones de un parámetro, y escribir otra cosa produciría LaTeX que el
+    /// parser no sabría volver a leer.
+    MalformedUserCall {
+        arity: usize,
+    },
+    /// `Define` con aridad distinta de 2: una definición es «nombre := cuerpo».
+    MalformedDefinition {
+        arity: usize,
+    },
 }
 
 impl core::fmt::Display for SerializeError {
@@ -38,6 +48,12 @@ impl core::fmt::Display for SerializeError {
             }
             SerializeError::MalformedEquation { arity } => {
                 write!(f, "una ecuación tiene 2 lados, recibió {arity}")
+            }
+            SerializeError::MalformedUserCall { arity } => {
+                write!(f, "una función definida toma 1 argumento, recibió {arity}")
+            }
+            SerializeError::MalformedDefinition { arity } => {
+                write!(f, "una definición tiene nombre y cuerpo, recibió {arity} partes")
             }
         }
     }

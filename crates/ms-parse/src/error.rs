@@ -72,6 +72,19 @@ pub enum ParseErrorKind {
     /// del usuario. Un solo campo con dos significados es cómo un mensaje de
     /// error acaba mintiendo.
     MissingDelimiter { expected: String },
+    /// `:=` con algo a la izquierda que no es un nombre: `2 := 3`, `f(x, y) := …`.
+    ///
+    /// Lo admitido se dice en el mensaje y no se adivina: definir es una
+    /// declaración explícita, y una forma que casi vale no se arregla en silencio.
+    InvalidDefinitionTarget,
+    /// Una definición que se usa a sí misma: `f(x) := f(x) + 1`. Esta etapa no
+    /// resuelve recursión, y dejarla entrar como un símbolo cualquiera haría que
+    /// `f(x)` se leyera `f \cdot x` sin avisar.
+    SelfReferentialDefinition { name: String },
+    /// `f(a, b)` con una función definida por el usuario. Solo hay funciones de
+    /// un parámetro: aceptar la coma y quedarse con el primero sería contestar
+    /// otra pregunta.
+    UserFunctionArity { name: String },
     ArenaFull,
     /// El IR devolvió un fallo que no es «no cabe»: un id de otra arena, o dos
     /// nodos incomparables. Inalcanzable desde el parser, que construye todos
@@ -102,6 +115,9 @@ impl ParseError {
             ParseErrorKind::ChainedRelation => "chained-relation",
             ParseErrorKind::ExpectedDelimiter { .. } => "expected-delimiter",
             ParseErrorKind::MissingDelimiter { .. } => "missing-delimiter",
+            ParseErrorKind::InvalidDefinitionTarget => "invalid-definition-target",
+            ParseErrorKind::SelfReferentialDefinition { .. } => "self-referential-definition",
+            ParseErrorKind::UserFunctionArity { .. } => "user-function-arity",
             ParseErrorKind::ArenaFull => "arena-full",
             ParseErrorKind::Internal { .. } => "internal",
         }
@@ -157,6 +173,18 @@ impl core::fmt::Display for ParseError {
             ParseErrorKind::MissingDelimiter { expected } => {
                 write!(f, "Falta un «{expected}» que cierre lo que se abrió aquí")
             }
+            ParseErrorKind::InvalidDefinitionTarget => write!(
+                f,
+                "Solo se define un nombre, «a := 2», o una función de un parámetro, «f(x) := x^{{2}}»"
+            ),
+            ParseErrorKind::SelfReferentialDefinition { name } => write!(
+                f,
+                "«{name}» no puede usarse a sí misma en su definición: define primero lo que necesite"
+            ),
+            ParseErrorKind::UserFunctionArity { name } => write!(
+                f,
+                "«{name}» toma un solo argumento: las funciones de varios parámetros todavía no se pueden definir"
+            ),
             ParseErrorKind::ArenaFull => write!(f, "La expresión es demasiado grande"),
             ParseErrorKind::Internal { detail } => {
                 write!(f, "Fallo interno del motor: {detail}")

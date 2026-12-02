@@ -166,7 +166,15 @@ fn may_stand_alone(arena: &Arena, head: Head, kept: &[ExprId]) -> bool {
         // argumentos de sobra, los tienen posicionales. Una ecuación tiene sus
         // dos lados y un conjunto sus soluciones; ninguno tiene neutro que
         // quitar, y `identity_element` ya devuelve `None`.
-        Head::Power | Head::Fn(_) | Head::Equal | Head::Solutions => false,
+        //
+        // Ni una función del usuario ni una definición: son declaraciones, y
+        // sus argumentos son posicionales.
+        Head::Power
+        | Head::Fn(_)
+        | Head::UserFn(_)
+        | Head::Define
+        | Head::Equal
+        | Head::Solutions => false,
     }
 }
 
@@ -954,7 +962,12 @@ fn fold_integers(arena: &mut Arena, id: ExprId, head: Head) -> RuleResult {
         // Plegar no es una operación de estas cabezas: los argumentos de una
         // potencia, de una llamada, de una ecuación y de un conjunto de
         // soluciones no se acumulan, cada uno significa lo suyo.
-        Head::Power | Head::Fn(_) | Head::Equal | Head::Solutions => return Ok(None),
+        Head::Power
+        | Head::Fn(_)
+        | Head::UserFn(_)
+        | Head::Define
+        | Head::Equal
+        | Head::Solutions => return Ok(None),
     };
     let mut integers = 0_usize;
     let mut rest = Vec::with_capacity(args.len());
@@ -967,7 +980,12 @@ fn fold_integers(arena: &mut Arena, id: ExprId, head: Head) -> RuleResult {
                 match head {
                     Head::Plus => folded += value,
                     Head::Times => folded *= value,
-                    Head::Power | Head::Fn(_) | Head::Equal | Head::Solutions => {
+                    Head::Power
+                    | Head::Fn(_)
+                    | Head::UserFn(_)
+                    | Head::Define
+                    | Head::Equal
+                    | Head::Solutions => {
                         return Ok(None);
                     }
                 }

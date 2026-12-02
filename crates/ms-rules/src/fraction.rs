@@ -32,7 +32,15 @@ pub fn as_fraction(arena: &Arena, id: ExprId) -> Option<(Integer, Integer)> {
             // Una ecuación y un conjunto de soluciones no lo serán nunca: no son
             // números de ninguna forma, y la regla que los tratara como una
             // fracción operaría sobre algo que no lo es.
-            Head::Plus | Head::Fn(_) | Head::Equal | Head::Solutions => return None,
+            //
+            // Una función del usuario tampoco: el motor no sabe qué calcula, y
+            // una definición no es un número.
+            Head::Plus
+            | Head::Fn(_)
+            | Head::UserFn(_)
+            | Head::Define
+            | Head::Equal
+            | Head::Solutions => return None,
         },
     };
 

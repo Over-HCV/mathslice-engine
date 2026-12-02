@@ -5,7 +5,9 @@
 //! menos casos que enumerar en cada `match` durante los próximos años, y es la
 //! razón de que `\frac` no necesite nada especial en el kernel.
 
-use ms_core::{Arena, Builtin, CoreError, ExprId, Head, Node};
+use std::collections::BTreeSet;
+
+use ms_core::{Arena, Builtin, CoreError, ExprId, Head, Node, SymId};
 use num_bigint::BigInt;
 use num_traits::Pow;
 
@@ -39,7 +41,25 @@ const DIFFERENTIAL: &str = "d";
 /// Los tokens de `{d}{dx}`: `{`, `d`, `}`, `{`, `d`, la variable, `}`.
 const DERIVATIVE_OPERATOR_TOKENS: usize = 7;
 
+/// Los nombres que una línea anterior del bloque definió como función.
+pub type FunctionNames = BTreeSet<String>;
+
+/// Una línea sola, sin contexto: `f(x)` es `f \cdot x`, como siempre.
 pub fn parse(arena: &mut Arena, source: &str) -> Result<ExprId, ParseError> {
+    parse_with_functions(arena, source, &FunctionNames::new())
+}
+
+/// Una línea de un bloque, sabiendo qué nombres son funciones.
+///
+/// **Solo estos nombres producen `UserFn`**: es lo que impide que el parser
+/// adivine. `f(x)` es la aplicación de una función solo si alguien la definió
+/// antes; en cualquier otro caso es el producto `f \cdot x`, que es lo que
+/// significa en una línea suelta.
+pub fn parse_with_functions(
+    arena: &mut Arena,
+    source: &str,
+    functions: &FunctionNames,
+) -> Result<ExprId, ParseError> {
     let tokens = tokenize(source)?;
     if tokens.is_empty() {
         return Err(ParseError::new(
@@ -53,6 +73,7 @@ pub fn parse(arena: &mut Arena, source: &str) -> Result<ExprId, ParseError> {
         position: 0,
         arena,
         source_len: source.len(),
+        functions,
     };
     let expression = parser.parse_root()?;
 
@@ -73,6 +94,7 @@ struct Parser<'a> {
     position: usize,
     arena: &'a mut Arena,
     source_len: usize,
+    functions: &'a FunctionNames,
 }
 
 impl Parser<'_> {
@@ -101,6 +123,15 @@ impl Parser<'_> {
     /// alguien más abajo tendrá que descifrar. Abrir el permiso más adelante
     /// —para un sistema de ecuaciones, por ejemplo— es fácil; cerrarlo no.
     fn parse_root(&mut self) -> Result<ExprId, ParseError> {
+        if let Some((position, sign)) = self
+            .tokens
+            .iter()
+            .enumerate()
+            .find(|(_, token)| token.kind == TokenKind::Define)
+            .map(|(position, token)| (position, token.span))
+        {
+            return self.definition(position, sign);
+        }
         if let Some(token) = self.peek().cloned()
             && token.kind == TokenKind::LSet
         {
@@ -108,6 +139,116 @@ impl Parser<'_> {
             return self.solution_set(token.span);
         }
         self.parse_relation()
+    }
+
+    /// `a := 2` o `f(x) := \left(x^{2}+1\right)^{3}`.
+    ///
+    /// `define` es la posición del `:=`. **Se busca antes que nada** porque lo de
+    /// su izquierda no es una expresión: `f(x)` sin definir es `f \cdot x`, y
+    /// leerlo como expresión y arreglarlo después sería adivinar. El lado
+    /// izquierdo se reconoce por su forma exacta, token a token, y cualquier otra
+    /// cosa es un error que explica qué se admite (Safety §3: restrictivo).
+    ///
+    /// Una definición solo vive en la raíz, como la ecuación: `(a := 2)` no
+    /// denota nada, y el `:=` no es un operador del Pratt.
+    fn definition(&mut self, define: usize, sign: Span) -> Result<ExprId, ParseError> {
+        let (name, parameter) = self.definition_target(define, sign)?;
+
+        let (name_expr, name_sym) = self.symbol(&name, sign)?;
+        let target = match &parameter {
+            None => name_expr,
+            Some(parameter) => {
+                let (parameter_expr, _) = self.symbol(parameter, sign)?;
+                self.arena
+                    .app(Head::UserFn(name_sym), &[parameter_expr])
+                    .map_err(|error| core_error(error, sign))?
+            }
+        };
+
+        self.position = define + 1;
+        let body = self.parse_expression(0)?;
+
+        // La definición no puede nombrarse a sí misma, ni como símbolo ni como
+        // función: ni hay recursión en esta etapa, ni un nombre sombreado puede
+        // significar a la vez lo viejo y lo nuevo.
+        if mentions(self.arena, body, name_sym) {
+            return Err(ParseError::new(
+                ParseErrorKind::SelfReferentialDefinition { name },
+                sign,
+            ));
+        }
+
+        self.arena
+            .app(Head::Define, &[target, body])
+            .map_err(|error| core_error(error, sign))
+    }
+
+    /// El nombre y, si lo hay, el parámetro de lo que hay antes del `:=`.
+    fn definition_target(
+        &self,
+        define: usize,
+        sign: Span,
+    ) -> Result<(String, Option<String>), ParseError> {
+        let before = self.tokens.get(..define).unwrap_or_default();
+        let kinds: Vec<&TokenKind> = before.iter().map(|token| &token.kind).collect();
+        let invalid = || {
+            let start = before.first().map_or(sign.start, |token| token.span.start);
+            ParseError::new(
+                ParseErrorKind::InvalidDefinitionTarget,
+                Span::new(start, sign.end),
+            )
+        };
+
+        match kinds.as_slice() {
+            [TokenKind::Symbol(name)] => Ok((name.clone(), None)),
+            [
+                TokenKind::Symbol(name),
+                TokenKind::LParen,
+                TokenKind::Symbol(parameter),
+                TokenKind::RParen,
+            ] if name != parameter && !self.functions.contains(parameter) => Ok((name.clone(), Some(parameter.clone()))),
+            _ => Err(invalid()),
+        }
+    }
+
+    /// El símbolo `name`, como expresión y como id de símbolo.
+    fn symbol(&mut self, name: &str, span: Span) -> Result<(ExprId, SymId), ParseError> {
+        let expr = self
+            .arena
+            .sym(name)
+            .map_err(|error| core_error(error, span))?;
+        match self.arena.get(expr) {
+            Some(Node::Sym(id)) => Ok((expr, *id)),
+            Some(Node::Int(_) | Node::Rat(_) | Node::App { .. }) | None => Err(ParseError::new(
+                ParseErrorKind::Internal {
+                    detail: format!("el símbolo «{name}» no se internó como símbolo"),
+                },
+                span,
+            )),
+        }
+    }
+
+    /// `f(x)` con `f` definida antes: la aplicación, no el producto `f \cdot x`.
+    fn user_call(&mut self, name: &str, span: Span) -> Result<ExprId, ParseError> {
+        let (_, function) = self.symbol(name, span)?;
+        self.expect(&TokenKind::LParen, span)?;
+        let argument = self.parse_expression(0)?;
+
+        if let Some(token) = self.peek().cloned()
+            && token.kind == TokenKind::Comma
+        {
+            return Err(ParseError::new(
+                ParseErrorKind::UserFunctionArity {
+                    name: name.to_owned(),
+                },
+                token.span,
+            ));
+        }
+        self.expect(&TokenKind::RParen, span)?;
+
+        self.arena
+            .app(Head::UserFn(function), &[argument])
+            .map_err(|error| core_error(error, span))
     }
 
     /// `x^{2}-5x+6 = 0`, o la expresión sola si no hay `=`.
@@ -224,6 +365,8 @@ impl Parser<'_> {
                 // donde no puede haber una ecuación, quien esperaba un cierre
                 // fallará señalando el `=`, que es donde está el error.
                 TokenKind::Equals => break,
+                // Igual que `=`: lo lee `parse_root`, y aquí cierra la expresión.
+                TokenKind::Define => break,
                 TokenKind::RParen
                 | TokenKind::RBrace
                 | TokenKind::LBrace
@@ -260,10 +403,18 @@ impl Parser<'_> {
             TokenKind::Decimal { whole, fraction } => {
                 self.decimal(&whole, &fraction, token.span)
             }
-            TokenKind::Symbol(name) => self
-                .arena
-                .sym(&name)
-                .map_err(|error| core_error(error, token.span)),
+            TokenKind::Symbol(name) => {
+                let is_call = self.functions.contains(&name)
+                    && self
+                        .peek()
+                        .is_some_and(|next| next.kind == TokenKind::LParen);
+                if is_call {
+                    return self.user_call(&name, token.span);
+                }
+                self.arena
+                    .sym(&name)
+                    .map_err(|error| core_error(error, token.span))
+            }
             TokenKind::Minus => {
                 let operand = self.parse_expression(UNARY_MINUS)?;
                 self.negate(operand, token.span)
@@ -305,6 +456,7 @@ impl Parser<'_> {
             // Una ecuación y un conjunto de soluciones sólo viven en la raíz, y
             // los lee `parse_root`. Aquí dentro no son un átomo de nada.
             | TokenKind::Equals
+            | TokenKind::Define
             | TokenKind::LSet
             | TokenKind::RSet => Err(ParseError::new(
                 ParseErrorKind::UnexpectedToken {
@@ -776,5 +928,21 @@ fn core_error(error: CoreError, span: Span) -> ParseError {
             },
             span,
         ),
+    }
+}
+
+/// ¿Aparece `name` dentro de `id`, como símbolo o como función aplicada?
+fn mentions(arena: &Arena, id: ExprId, name: SymId) -> bool {
+    match arena.get(id) {
+        Some(Node::Sym(symbol)) => *symbol == name,
+        Some(Node::App { head, args }) => {
+            if *head == Head::UserFn(name) {
+                return true;
+            }
+            arena
+                .args_of(*args)
+                .is_some_and(|args| args.iter().any(|arg| mentions(arena, *arg, name)))
+        }
+        Some(Node::Int(_) | Node::Rat(_)) | None => false,
     }
 }
